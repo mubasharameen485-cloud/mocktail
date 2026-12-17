@@ -1,5 +1,5 @@
 //! Then
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use bytes::Bytes;
 
@@ -12,23 +12,30 @@ use crate::{
 
 /// A response builder.
 #[derive(Default, Clone)]
-pub struct Then(Rc<Cell<Response>>);
+pub struct Then(Rc<RefCell<Vec<Response>>>);
 
 impl Then {
     pub fn new() -> Self {
-        Self(Rc::new(Cell::new(Response::default())))
+        Self(Rc::new(RefCell::new(vec![Response::default()])))
     }
 
-    /// Returns the inner response.
-    pub fn into_inner(self) -> Response {
+    /// Returns the inner responses.
+    pub fn into_inner(self) -> Vec<Response> {
         self.0.take()
     }
 
-    /// Updates the response.
+    /// Starts building the next sequential response.
+    pub fn then(self) -> Self {
+        self.0.borrow_mut().push(Response::default());
+        self
+    }
+
+    /// Updates the current (latest) response.
     fn update<F: FnOnce(&mut Response)>(&self, f: F) {
-        let mut r = self.0.take();
-        f(&mut r);
-        self.0.set(r);
+        let mut responses = self.0.borrow_mut();
+        if let Some(r) = responses.last_mut() {
+            f(r);
+        }
     }
 
     /// HTTP status code.

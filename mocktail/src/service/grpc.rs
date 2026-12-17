@@ -87,7 +87,7 @@ impl Service<http::Request<Incoming>> for GrpcMockService {
                     if let Some(mock) = mock {
                         matched = true;
                         debug!("mock found, sending response");
-                        let mut response = mock.response;
+                        let mut response = mock.response().clone();
 
                         if let Some(delay) = response.delay() {
                             tokio::time::sleep(delay).await;

@@ -71,7 +71,7 @@ impl Service<http::Request<Incoming>> for HttpMockService {
                 let mock = state.mocks().match_by_request(&request);
                 if let Some(mock) = mock {
                     debug!("mock found, sending response");
-                    let mut response = mock.response;
+                    let mut response = mock.response().clone();
 
                     if let Some(delay) = response.delay() {
                         tokio::time::sleep(delay).await;
@@ -160,7 +160,7 @@ impl Service<http::Request<Incoming>> for HttpMockService {
                         if let Some(mock) = mock {
                             matched = true;
                             debug!("mock found, sending response");
-                            let mut response = mock.response;
+                            let mut response = mock.response().clone();
 
                             if let Some(delay) = response.delay() {
                                 tokio::time::sleep(delay).await;

@@ -23,7 +23,9 @@ pub struct Mock {
     /// A set of request match conditions.
     pub matchers: Vec<Arc<dyn Matcher>>,
     /// A mock response.
-    pub response: Response,
+    /// Mock responses (returned sequentially per match).
+    pub responses: Vec<Response>,
+
     /// Priority.
     pub priority: u8,
     /// Match counter.
@@ -45,7 +47,8 @@ impl Mock {
         Self {
             id,
             matchers: when.into_inner(),
-            response: then.into_inner(),
+            responses: then.into_inner(),
+
             priority: DEFAULT_PRIORITY,
             match_count: AtomicUsize::new(0),
             limit: None,
@@ -69,9 +72,14 @@ impl Mock {
         &self.id
     }
 
-    /// Returns the mock response.
+    /// Returns the mock response for the current match count.
     pub fn response(&self) -> &Response {
-        &self.response
+        let count = self.match_count();
+        let idx = count.saturating_sub(1);
+        self.responses
+            .get(idx)
+            .or_else(|| self.responses.last())
+            .expect("mock must have at least one response")
     }
 
     /// Returns the mock priority.
@@ -108,7 +116,7 @@ impl PartialEq for Mock {
     fn eq(&self, other: &Self) -> bool {
         self.id == other.id
             && self.matchers == other.matchers
-            && self.response == other.response
+            && self.responses == other.responses
             && self.priority == other.priority
             && self.match_count.load(Ordering::Relaxed) == other.match_count.load(Ordering::Relaxed)
             && self.limit == other.limit
@@ -120,7 +128,8 @@ impl Clone for Mock {
         Self {
             id: self.id,
             matchers: self.matchers.clone(),
-            response: self.response.clone(),
+            responses: self.responses.clone(),
+
             priority: self.priority,
             match_count: AtomicUsize::new(self.match_count.load(Ordering::Relaxed)),
             limit: self.limit,
@@ -159,5 +168,30 @@ mod tests {
         assert!(mock.matches(&request));
         assert!(mock.matches(&request));
         assert!(!mock.matches(&request));
+    }
+
+    #[test]
+    fn test_sequential_responses() {
+        let mock = Mock::new(|when, then| {
+            when.get();
+            then.internal_server_error()
+                .text("error")
+                .then()
+                .ok()
+                .text("success");
+        });
+        let request = Request::new(Method::GET, "http://localhost/".parse().unwrap());
+
+        assert!(mock.matches(&request));
+        assert_eq!(
+            mock.response().status,
+            crate::StatusCode::INTERNAL_SERVER_ERROR
+        );
+
+        assert!(mock.matches(&request));
+        assert_eq!(mock.response().status, crate::StatusCode::OK);
+
+        assert!(mock.matches(&request));
+        assert_eq!(mock.response().status, crate::StatusCode::OK);
     }
 }
